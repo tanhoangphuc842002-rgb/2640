@@ -248,6 +248,12 @@ label{overflow-wrap:anywhere}
 .apply-bar p{font-size:12px;color:var(--sub);margin-top:4px}
 .apply-bar strong{font-size:14px}
 .apply-bar button{flex-shrink:0;min-width:150px}
+.library-location{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:9px}
+.library-location label{display:block;font-weight:bold;margin-bottom:7px}
+.library-location .location-actions{display:flex;gap:8px;flex-wrap:wrap}
+.library-location select{width:auto;min-width:0;flex:1 1 220px;padding:8px;font-size:16px}
+.library-location button{margin:0}
+.library-location p{margin:7px 0 0;font-size:13px;color:var(--sub)}
 .library-notice{font-size:13px;min-height:22px;color:var(--green);margin-top:14px;overflow-wrap:anywhere}
 .library-notice[data-state="error"]{color:#a3282d}
 .face-switch-track{position:relative;height:8px;margin-top:12px;border-radius:99px;background:#dfebe2;overflow:hidden}
@@ -866,14 +872,16 @@ async function writeVietnamTime(showLog=false) {
   }
 }
 let currentDisplayMode = 'clock';
+function supportsLocationFace(){return !!window.AHT48?.active()&&AHT48.version()>=57;}
 async function doModeWithTime(mode) {
+  if(mode==='clock10'&&!supportsLocationFace())return false;
   if(window.Flash420?.active())return Flash420.select(mode==='calendar'?1:mode==='clock2'?4:2);
   try {
     await doCmd('set_time_mode', mode);
-    if (['clock','clock2','clock3','clock4','clock5','clock6','clock7','clock8','clock9','calendar'].includes(mode)) {
+    if (['clock','clock2','clock3','clock4','clock5','clock6','clock7','clock8','clock9','clock10','calendar'].includes(mode)) {
       currentDisplayMode = mode;
     }
-    const modeName = {clock:'đồng hồ 1',clock2:'đồng hồ 2',clock3:'Giờ lớn',clock4:'Lịch trái · giờ phải',clock5:'Giờ trên · lịch dưới',clock6:'Giờ lớn · lời nhắn',clock7:'Lịch trái · lời nhắn',clock8:'Đếm ngược sự kiện',clock9:'Lịch trái · giờ lớn',calendar:'lịch'}[mode]||mode;
+    const modeName = {clock:'đồng hồ 1',clock2:'đồng hồ 2',clock3:'Giờ lớn',clock4:'Lịch trái · giờ phải',clock5:'Giờ trên · lịch dưới',clock6:'Giờ lớn · lời nhắn',clock7:'Lịch trái · lời nhắn',clock8:'Đếm ngược sự kiện',clock9:'Lịch trái · giờ lớn',clock10:'Nhiệt độ · độ ẩm',calendar:'lịch'}[mode]||mode;
     info(`Da dong bo gio va chuyen sang che do ${modeName} bang lenh atomic`);
     return true;
   } catch (e) {
@@ -957,10 +965,10 @@ async function doCmd(cmd, data, onWritten) {
     case 'read': return await chr.readValue();
     case 'clr': await chr.writeValueWithResponse(Uint8Array.from([epdCmd.EPD_CMD_CLR])); break;
     case 'mode':
-      const modeVal = data==='image'?0x01:data==='calendar'?0x02:data==='clock2'?0x03:data==='clock3'?4:data==='clock4'?5:data==='clock5'?6:data==='clock6'?7:data==='clock7'?8:data==='clock8'?9:data==='clock9'?10:0x00;
+      const modeVal = data==='image'?0x01:data==='calendar'?0x02:data==='clock2'?0x03:data==='clock3'?4:data==='clock4'?5:data==='clock5'?6:data==='clock6'?7:data==='clock7'?8:data==='clock8'?9:data==='clock9'?10:data==='clock10'?11:0x00;
       await chr.writeValueWithResponse(Uint8Array.from([epdCmd.EPD_CMD_MODE, modeVal])); break;
     case 'set_time_mode': {
-      const modeVal = data==='keep'?0xFF:data==='image'?0x01:data==='calendar'?0x02:data==='clock2'?0x03:data==='clock3'?4:data==='clock4'?5:data==='clock5'?6:data==='clock6'?7:data==='clock7'?8:data==='clock8'?9:data==='clock9'?10:0x00;
+      const modeVal = data==='keep'?0xFF:data==='image'?0x01:data==='calendar'?0x02:data==='clock2'?0x03:data==='clock3'?4:data==='clock4'?5:data==='clock5'?6:data==='clock6'?7:data==='clock7'?8:data==='clock8'?9:data==='clock9'?10:data==='clock10'?11:0x00;
       const payload = new ArrayBuffer(10);
       const view = new DataView(payload);
       view.setUint8(0, epdCmd.EPD_CMD_SET_TIME_MODE);
@@ -1040,7 +1048,7 @@ async function waitUc8159UploadAck(expected, timeoutMs=10000, transfer) {
   try {
     if (gattServer && gattServer.connected) {
       info('Dang khoi phuc dong ho/lich sau loi tai anh...');
-      await doCmd('set_time_mode', currentDisplayMode);
+      await doCmd('set_time_mode', currentDisplayMode==='clock10'&&!supportsLocationFace()?'clock':currentDisplayMode);
       info('Da khoi phuc che do hien thi');
     }
   } catch (_) {}
@@ -2090,7 +2098,7 @@ window.AHT53NoteMetrics={"q":[11,10],"5":[10,10],"ỡ":[13,13],"=":[11,10],"ẻ"
 
 </script><script>
 (function(){'use strict';
-let ch=null,server=null,seq=0,active=false,busy=false,cap=null,version=48,data=null,bundle=null,fastDisabled=false;
+let ch=null,server=null,seq=0,active=false,busy=false,cap=null,version=48,data=null,bundle=null,fastDisabled=false,location=null;
 const $=id=>document.getElementById('aht48-'+id),pause=ms=>new Promise(r=>setTimeout(r,ms));
 function selectBundle(v){version=v;bundle=v>=55?AHT55Bundle:v>=53?AHT53Bundle:v>=52?AHT52Bundle:v===48?AHT48Bundle:AHT49Bundle;data=Uint8Array.from(atob(bundle.bytes),c=>c.charCodeAt(0));}
 function controls(){const ok=active&&!!server?.connected;$('panel').hidden=!active;$('install').disabled=!ok||busy;$('check').disabled=!ok||busy;window.setEpdBusy?.(busy);$('faces50').hidden=!active||version<50;for(const id of ['minimal','split','top'])$(id).disabled=!ok||busy||version<50;$('faces51').hidden=!active||version<51;for(const id of ['noteLarge','noteCalendar','noteText','saveNote','readNote'])$(id).disabled=!ok||busy||version<51;document.getElementById('aht55-panel').hidden=!active||version<55;for(const id of ['countdown','eventName','eventDate','saveEvent','readEvent'])document.getElementById('aht55-'+id).disabled=!ok||busy||version<55;}
@@ -2102,9 +2110,29 @@ async function request(op,payload=new Uint8Array(),timeout=15000){
   const b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength);if(b.length>=5&&b[0]===0xa8&&b[1]===0x48&&b[2]===op&&b[3]===ticket){if(b[4])throw Error(['','Flash/font không phù hợp.','Chưa ghi được Flash; kiểm tra pin.','Sai thứ tự khối; hãy thử lại.','CRC font chưa khớp.','Lệnh cài font chưa hợp lệ.'][b[4]]||'Lỗi cài font');return b;}await pause(version>=54?10:40);
  }throw Error('Thiết bị chưa xác nhận bước cài font.');
 }
-async function info(){const b=await request(0);if(b.length!==18||![48,49,50,51,52,53,54,55,56].includes(b[5]))throw Error('Nhận diện nhánh AHT30 chưa đúng.');selectBundle(b[5]);cap={present:!!b[6],ready:!!b[7],crc:new DataView(b.buffer,b.byteOffset,b.byteLength).getUint32(11,true),size:b[15]|b[16]<<8,upload:!!b[17]};$('status').textContent='AHT30 V'+version+' · '+(cap.present?'Đã nhận Flash ngoài':'Chưa nhận đúng chip Flash')+' · '+(cap.ready?'Font đã sẵn sàng':'Cần cài font')+' · '+cap.size+' byte';return cap;}
-async function attach(service,gatt){active=false;server=gatt;ch=await service.getCharacteristic('0000fffe-0000-1000-8000-00805f9b34fb');try{const b=await request(0,new Uint8Array(),800);if(b.length!==18||![48,49,50,51,52,53,54,55,56].includes(b[5])){reset();return false;}active=true;await info();controls();window.info('Đã nhận diện AHT30 V'+version+(version>=56?', có mặt Lịch trái · giờ lớn.':version>=55?', có Đếm ngược; Giờ lớn dùng mặt tối giản.':version>=51?', có 7 mặt đồng hồ.':version>=50?', có 5 mặt đồng hồ.':', giữ hai nút Đồng hồ1/2.'));return true;}catch(e){if(!gatt.connected)throw e;reset();return false;}}
-function reset(){active=false;busy=false;ch=null;server=null;cap=null;fastDisabled=false;$('panel').hidden=true;$('faces50').hidden=true;$('faces51').hidden=true;document.getElementById('aht55-panel').hidden=true;}
+function supported(b){return b.length===18&&b[5]>=48&&b[5]<=57;}
+async function info(){const b=await request(0);if(!supported(b))throw Error('Nhận diện nhánh AHT30 chưa đúng.');selectBundle(b[5]);cap={present:!!b[6],ready:!!b[7],crc:new DataView(b.buffer,b.byteOffset,b.byteLength).getUint32(11,true),size:b[15]|b[16]<<8,upload:!!b[17]};$('status').textContent='AHT30 V'+version+' · '+(cap.present?'Đã nhận Flash ngoài':'Chưa nhận đúng chip Flash')+' · '+(cap.ready?'Font đã sẵn sàng':'Cần cài font')+' · '+cap.size+' byte';return cap;}
+async function readLocation(){
+ const bytes=[];let total=null;
+ do{
+  const b=await request(10,Uint8Array.of(bytes.length),2000);
+  if(b.length<7||b[5]!==bytes.length||b[6]>19||(total!==null&&b[6]!==total))throw Error('Phản hồi vị trí không hợp lệ.');
+  total=b[6];
+  if(b.length-7!==Math.min(13,total-bytes.length))throw Error('Thiếu dữ liệu vị trí.');
+  bytes.push(...b.slice(7));
+ }while(bytes.length<total);
+ location=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(bytes));
+}
+async function setLocation(value){
+ if(!active||version<57||!server?.connected)throw Error('Vị trí chỉ có trên AHT30 V57.');
+ const target=server,text=value.normalize('NFC'),bytes=new TextEncoder().encode(text);
+ if(bytes.length>19)throw Error('Tên vị trí quá dài.');
+ await request(9,bytes,5000);
+ if(server!==target||!target.connected)throw Error('Mất kết nối khi lưu vị trí.');
+ location=text;
+}
+async function attach(service,gatt){active=false;location=null;server=gatt;ch=await service.getCharacteristic('0000fffe-0000-1000-8000-00805f9b34fb');try{const b=await request(0,new Uint8Array(),800);if(!supported(b)){reset();return false;}active=true;await info();if(version>=57){try{await readLocation();}catch(e){if(!gatt.connected)throw e;window.info('Chưa đọc được vị trí đã lưu. Có thể chọn hoặc xóa vị trí.');}}controls();window.info('Đã nhận diện AHT30 V'+version+(version>=57?', có mặt Nhiệt độ · độ ẩm và vị trí tùy chọn.':version>=56?', có mặt Lịch trái · giờ lớn.':version>=55?', có Đếm ngược; Giờ lớn dùng mặt tối giản.':version>=51?', có 7 mặt đồng hồ.':version>=50?', có 5 mặt đồng hồ.':', giữ hai nút Đồng hồ1/2.'));return true;}catch(e){if(!gatt.connected)throw e;reset();return false;}}
+function reset(){active=false;busy=false;ch=null;server=null;cap=null;fastDisabled=false;location=null;$('panel').hidden=true;$('faces50').hidden=true;$('faces51').hidden=true;document.getElementById('aht55-panel').hidden=true;}
 async function action(fn,abort=true){if(busy||!active)return;busy=true;controls();try{await fn();}catch(e){$('status').textContent=e.message;window.info('AHT30: '+e.message);if(abort&&server?.connected)await request(4).catch(()=>{});}finally{busy=false;controls();}}
 $('check').onclick=()=>action(info);
 for(const [id,mode] of [['minimal','clock3'],['split','clock4'],['top','clock5']])$(id).onclick=()=>{if(active&&version>=50&&!busy)return window.doModeWithTime(mode);};
@@ -2136,7 +2164,8 @@ $('install').onclick=()=>action(async()=>{await info();if(!cap.present)throw Err
  await request(3,new Uint8Array(),30000);window.info('Thời gian cài font: '+((Date.now()-started)/1000).toFixed(1)+' giây.');await info();if(!cap.ready)throw Error('Thiết bị chưa xác nhận font sẵn sàng.');window.info('Đã cài font AHT30 V'+version+(version>=51?'. Có thể chọn một trong 7 mặt đồng hồ.':version>=50?'. Có thể chọn một trong 5 mặt đồng hồ.':'. Có thể chọn Đồng hồ1 hoặc Đồng hồ2.'));
 });
 window.AHT48={attach,reset,controls,action,request,active:()=>active,version:()=>version,
- uiState:()=>({active,version,busy,ready:!!cap?.ready,present:!!cap?.present,valid:!!cap?.ready&&cap?.size===data?.length&&cap?.crc===bundle?.crc})};
+ setLocation,
+ uiState:()=>({active,version,busy,location,ready:!!cap?.ready,present:!!cap?.present,valid:!!cap?.ready&&cap?.size===data?.length&&cap?.crc===bundle?.crc})};
 })();
 
 </script>
@@ -2191,7 +2220,7 @@ document.body.onload = () => {
     }
   });
   document.querySelectorAll('#goog-gt-tt, .skiptranslate').forEach(element => element.remove());
-  document.getElementById('log').innerHTML = `${formatVietnamTime()} : Web V54 — thêm Lịch trái · giờ lớn cho Flash V110; giữ AHT30 và các nhánh cũ. Không tự kết nối lại.<br>`;
+  document.getElementById('log').innerHTML = `${formatVietnamTime()} : Web V55 — mặt Nhiệt độ · độ ẩm và chọn vị trí cho AHT30 V57; giữ các nhánh cũ. Không tự kết nối lại.<br>`;
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
   ctx.fillStyle='white'; ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -2314,6 +2343,11 @@ window.FacePreviews48={"aht1":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZA
 if(typeof document.createElement!=='function'||typeof document.addEventListener!=='function')return;
 const $=id=>document.getElementById(id);
 window.FacePreviews48.aht11='data:image/png;base64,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';
+window.FacePreviews48.aht12='data:image/png;base64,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';
+const provinces=[
+ ['Thành phố',['Hà Nội','Hải Phòng','Huế','Đà Nẵng',['Thành phố Hồ Chí Minh','TP. Hồ Chí Minh'],'Cần Thơ']],
+ ['Tỉnh',['An Giang','Bắc Ninh','Cà Mau','Cao Bằng','Đắk Lắk','Điện Biên','Đồng Nai','Đồng Tháp','Gia Lai','Hà Tĩnh','Hưng Yên','Khánh Hòa','Lai Châu','Lâm Đồng','Lạng Sơn','Lào Cai','Nghệ An','Ninh Bình','Phú Thọ','Quảng Ngãi','Quảng Ninh','Quảng Trị','Sơn La','Tây Ninh','Thái Nguyên','Thanh Hóa','Tuyên Quang','Vĩnh Long']]
+];
 const sensor=[
  ['clock','Lịch âm dương','Lịch tháng trái · thông tin phải','aht2',48],
  ['clock2','Giờ lớn','Ngày, thứ và cảm biến','aht4',48],
@@ -2324,6 +2358,7 @@ const sensor=[
  ['clock7','Lịch gọn · lời nhắn','Lịch tháng cùng lời nhắn của bạn','aht9',51,'aht48-noteCalendar'],
  ['clock8','Đếm ngược sự kiện','Lịch tháng · số ngày còn lại · cảm biến','aht10',55,'aht55-countdown'],
  ['clock9','Lịch trái · giờ lớn','Giờ đỏ đen · âm lịch · nhiệt độ và độ ẩm','aht11',56],
+ ['clock10','Nhiệt độ · độ ẩm','Số đo lớn · vị trí tùy chọn · mức thoải mái','aht12',57],
  ['calendar','Lịch tháng','Lịch dương, lịch âm và ngày lễ','aht1',48]
 ];
 const flash=[
@@ -2341,7 +2376,7 @@ const flash=[
  ['f8','Lịch · việc cần làm','Lịch tháng và hai việc cần nhớ','flash8',100,'flash420-common']
 ];
 const legacy=[['clock','Đồng hồ 1','Bố cục theo firmware của thiết bị','',0],['clock2','Đồng hồ 2','Bố cục theo firmware của thiết bị','',0],['calendar','Lịch tháng','Bố cục theo firmware của thiết bị','',0]];
-let initialized=false,scheduled=false,selected=null,profileKey='',renderKey='',faceSwitch=null,connecting=false,activeTab='faces',lastConnection='';
+let initialized=false,scheduled=false,selected=null,profileKey='',renderKey='',faceSwitch=null,connecting=false,activeTab='faces',lastConnection='',locationDirty=false,locationError='';
 const NO_DRAW_STATUS_WAIT_MS=12000;
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 function heading(title,description){const h=node('div','panel-heading'),a=node('div');a.append(node('h2','',title),node('p','',description));h.append(a);return h;}
@@ -2376,12 +2411,12 @@ function renderFaces(s){
 }
 function sourceButton(s,f){
  if(f[5])return $(f[5]);
- if(f[0]==='clock9'||f[0]==='f12')return null;
+ if(f[0]==='clock9'||f[0]==='clock10'||f[0]==='f12')return null;
  const index=f[0]==='clock'?0:f[0]==='clock2'?1:2;return document.querySelectorAll('[data-legacy-face]')[index];
 }
 function refresh(){if(!initialized)return;const s=snapshot(),key=s.kind+':'+s.version+':'+s.name;
  if(faceSwitch&&(!s.connected||gattServer!==faceSwitch.server))finishFaceSwitch(faceSwitch,'Đã mất kết nối khi chuyển mặt. Hãy kết nối lại và thử nếu cần.','error');
- if(key!==profileKey){profileKey=key;selected=null;renderKey='';if(s.connected)clearFaceSwitch();
+ if(key!==profileKey){profileKey=key;selected=null;renderKey='';locationDirty=false;locationError='';if(s.connected)clearFaceSwitch();
   // A crop from a prior device/background must not carry over into a new 4.2 session.
   if(s.kind==='sensor'||s.kind==='flash'){
    $('imageTarget').value='full';$('screensize').value='400*300';$('ssd').checked=true;
@@ -2415,11 +2450,19 @@ function refresh(){if(!initialized)return;const s=snapshot(),key=s.kind+':'+s.ve
  renderFaces(s);
  for(const c of $('library-grid').children){const yes=c.dataset.face===selected;c.setAttribute('aria-pressed',String(yes));c.querySelector('.face-selected').hidden=!yes;c.disabled=s.busy;}
  const chosen=s.faces.find(f=>f[0]===selected),source=chosen?sourceButton(s,chosen):null;
+ const canUseLocation=s.kind==='sensor'&&s.version>=57&&chosen?.[0]==='clock10';
+ $('library-location').hidden=!canUseLocation;
+ const picker=$('library-location-picker');
+ if(!locationDirty)picker.value=s.state?.location||'';
+ if(picker.selectedIndex<0)picker.value='';
+ picker.disabled=!canUseLocation||s.busy;
+ $('library-location-clear').disabled=!canUseLocation||s.busy||(!picker.value&&s.state?.location==='');
+ $('library-location-status').textContent=locationError||(locationDirty?'Bấm Áp dụng để lưu vị trí và mở mặt này.':s.state?.location?'Đã lưu: '+s.state.location:s.state?.location===''?'Không hiển thị vị trí.':'Chưa đọc vị trí đã lưu.');
  $('library-selection').textContent=chosen?chosen[1]:'Chọn một mặt ở trên';
  $('library-selection-help').textContent=!s.connected?'Ảnh chỉ để xem trước. Kết nối thiết bị để sử dụng.':s.busy?'Đang chờ thiết bị xử lý. Không chuyển mặt hoặc tải ảnh lúc này.':!chosen?'Chạm vào ảnh để chọn, chưa gửi lệnh tới thiết bị.':!s.ready&&s.kind!=='legacy'?'Cài tài nguyên trong Thiết lập trước khi sử dụng.':'Bấm “Áp dụng” để gửi yêu cầu chuyển mặt.';
  $('library-apply').disabled=!s.connected||s.busy||!chosen||(s.kind!=='legacy'&&!s.ready)||!!source?.disabled;
  $('library-apply').textContent=faceSwitch?.blocks?'Đang chuyển…':'Áp dụng';
- $('library-technical').textContent='Web V54 · '+(s.connected?(s.kind==='sensor'?'AHT30 V'+s.version:s.kind==='flash'?'Flash 4.2 · giao thức '+s.version:'Giao thức tương thích cũ'):'Chưa nhận diện firmware')+' · Không tự kết nối lại';
+ $('library-technical').textContent='Web V55 · '+(s.connected?(s.kind==='sensor'?'AHT30 V'+s.version:s.kind==='flash'?'Flash 4.2 · giao thức '+s.version:'Giao thức tương thích cũ'):'Chưa nhận diện firmware')+' · Không tự kết nối lại';
 }
 function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;refresh();});}
 function paintFaceSwitch(state,message){
@@ -2443,6 +2486,7 @@ function onFaceDraw(server){
 async function apply(){
  const s=snapshot(),f=s.faces.find(f=>f[0]===selected);
  if(s.busy||$('library-apply').disabled||!f)return;
+ locationError='';
  clearFaceSwitch();
  const job={server:gattServer,name:f[1],flash:s.kind==='flash',blocks:true,timer:null};
  faceSwitch=job;
@@ -2452,6 +2496,11 @@ async function apply(){
   if(faceSwitch===job&&activeTab==='faces')$('library-notice').scrollIntoView({block:'nearest'});
  });
  try{
+  if(f[0]==='clock10'&&locationDirty){
+   await AHT48.setLocation($('library-location-picker').value);
+   if(faceSwitch!==job||gattServer!==job.server)throw Error('Đã đổi thiết bị trước khi chuyển mặt.');
+   locationDirty=false;
+  }
   const result=job.flash?(f[0]==='f12'?await Flash420.select(12):await sourceButton(s,f).onclick()):await window.doModeWithTime(f[0]);
   if(faceSwitch!==job)return;
   if(gattServer!==job.server||!job.server?.connected)throw Error('Đã mất kết nối khi chuyển mặt.');
@@ -2489,6 +2538,30 @@ function init(){if(initialized)return;const root=document.querySelector('.contai
  const preview=node('p','library-help','Kết nối bằng Chrome/Edge trên máy tính hoặc Bluefy trên iPhone. Đây là ảnh xem trước; thư viện sẽ đổi theo thiết bị của bạn.');preview.id='library-preview-note';faces.append(preview);
  const legacyNote=node('p','library-help','Thiết bị này dùng giao thức cũ. Bạn có thể tiếp tục dùng trang web cũ; tên Đồng hồ 1 / 2 được giữ nguyên.');legacyNote.id='library-legacy-note';legacyNote.hidden=true;faces.append(legacyNote);
  const grid=node('div','library-grid');grid.id='library-grid';grid.setAttribute('aria-label','Thư viện bố cục');faces.append(grid);
+ const locationPanel=node('section','library-location');locationPanel.id='library-location';locationPanel.hidden=true;
+ locationPanel.innerHTML='<label for="library-location-picker">Vị trí trên đồng hồ</label><div class="location-actions"><select id="library-location-picker" aria-describedby="library-location-status"><option value="" disabled>Không hiển thị vị trí</option></select><button id="library-location-clear" type="button" disabled>Xóa vị trí</button></div><p id="library-location-status" role="status"></p>';
+ faces.append(locationPanel);
+ const locationPicker=$('library-location-picker');
+ for(const [group,choices] of provinces){
+  const opts=node('optgroup');opts.label=group;
+  for(const entry of choices){const [label,value]=typeof entry==='string'?[entry,entry]:entry;const opt=node('option','',label);opt.value=value;opts.append(opt);}
+  locationPicker.append(opts);
+ }
+ locationPicker.onchange=()=>{locationDirty=true;locationError='';refresh();};
+ $('library-location-clear').onclick=()=>{
+  const s=snapshot();if(s.busy||s.kind!=='sensor'||s.version<57||selected!=='clock10')return;
+  return AHT48.action(async()=>{
+   locationError='';
+   try{
+    await AHT48.setLocation('');
+    locationDirty=false;locationPicker.value='';
+    window.info('Đã xóa vị trí lưu trên đồng hồ.');
+   }catch(error){
+    locationError='Chưa xóa được vị trí: '+error.message;
+    throw error;
+   }
+  },false);
+ };
  const bar=node('div','apply-bar');bar.innerHTML='<div><strong id="library-selection">Chọn một mặt ở trên</strong><p id="library-selection-help">Chạm vào ảnh để chọn, chưa gửi lệnh.</p></div><button id="library-apply" type="button" disabled>Áp dụng</button>';faces.append(bar);
  const progress=node('div','face-switch-track');progress.id='library-face-progress';progress.hidden=true;progress.setAttribute('role','progressbar');progress.setAttribute('aria-label','Đang chuyển mặt đồng hồ');faces.append(progress);
  const notice=node('div','library-notice');notice.id='library-notice';notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');faces.append(notice);
