@@ -293,6 +293,10 @@ progress{width:100%;accent-color:var(--red);height:8px;margin:12px 0 8px}
 #screensize{width:auto;max-width:100%}
 .legacy-placeholder{height:100%;display:grid;place-content:center;text-align:center;font-size:38px;font-weight:700;line-height:1.1;color:#222}
 .legacy-placeholder small{font-size:12px;font-weight:400;margin-top:10px;color:var(--sub)}
+.library-connect-actions{display:flex;align-items:center;justify-content:flex-end;flex:0 0 auto;gap:8px}
+#btnReconnect{white-space:nowrap;width:auto!important;border:1px solid var(--red);background:var(--paper);color:var(--red);font-size:14px;padding:10px 14px}
+@media(max-width:540px){.library-head{flex-wrap:wrap}.library-connect-actions{justify-content:flex-start;width:100%;flex:0 1 auto}}
+@media(max-width:420px){#btnReconnect{padding:10px;font-size:12px}}
 @media(max-width:760px){body{padding:18px 14px 35px}.library-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.library-section{padding:18px}.library-tabs{gap:0}.library-tabs button{padding:12px 14px}.library-head h1{font-size:21px}}
 @media(max-width:420px){body{padding:15px 10px 30px;font-size:14px}.library-head{gap:9px;margin-bottom:18px}.brand{gap:8px}.brand-mark{width:34px;height:37px;font-size:20px}.library-head h1{font-size:18px}.library-head p{font-size:11px}#btnConnect{min-width:98px;padding:10px;font-size:12px}.device-card{padding:15px;gap:10px;align-items:flex-start}.device-card h2{font-size:15px}.device-tools{max-width:130px}.device-tools button{padding:8px;font-size:12px}.device-card p{font-size:12px}.library-tabs button{font-size:12px;padding:12px 9px}.library-section{padding:14px}.panel-heading h2{font-size:19px}.panel-heading{gap:8px}.panel-heading p{font-size:12px}.face-name{font-size:13px}.face-detail{font-size:11px}.face-card{padding:7px;gap:7px}.face-card[aria-pressed=true]{padding:6px}.face-preview{padding:3px}.face-tag{font-size:10px}.face-selected{top:11px;right:11px}.apply-bar{flex-direction:column;align-items:stretch;gap:12px}.apply-bar button{width:100%}.resource-banner{flex-direction:column;align-items:stretch}.count-label{font-size:11px;padding:4px 7px}.image-editor{padding:10px}.library-section .control-row{gap:7px}.control-row button{padding:8px 10px;font-size:12px}input[type=number]{max-width:78px}.move-pad{max-width:100%}.legacy-placeholder{font-size:26px}}
 
@@ -786,24 +790,60 @@ function formatVietnamTime(date = new Date()) {
 }
 
 async function sleep(ms) { await new Promise(r=>setTimeout(r,ms)); }
-async function doConnect() {
-  if(linking)return;
-  try {
-    if (gattServer && gattServer.connected) {
-      if (bleDevice) {
-        bleDevice.removeEventListener('gattserverdisconnected', disconnect);
-        if (bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+let lastBleDevice=null, bleLinkAction=false;
+const lastBleKey='epd-bluetooth:last-device:'+location.pathname.replace(/(?:\/index\.html|\/)$/,'');
+function savedBleId(){
+  try{return localStorage.getItem(lastBleKey)||'';}catch{return '';}
+}
+function rememberBleDevice(device){
+  lastBleDevice=device;
+  try{if(device.id)localStorage.setItem(lastBleKey,device.id);}catch{}
+}
+function canReconnectBle(){
+  return !!lastBleDevice || (!!savedBleId() && typeof navigator.bluetooth?.getDevices==='function');
+}
+async function doConnect(reuse=false) {
+  if(bleLinkAction||linking||gattServer?.connected&&epdOperationBusy)return;
+  bleLinkAction=true;
+  try{
+    if(gattServer?.connected){
+      if(bleDevice){
+        bleDevice.removeEventListener('gattserverdisconnected',disconnect);
+        if(bleDevice.gatt.connected)bleDevice.gatt.disconnect();
       }
-      disconnect(); return;
+      disconnect();
+      if(!reuse)return;
+      await sleep(250);
     }
-    bleDevice = await navigator.bluetooth.requestDevice({
-      filters: [{namePrefix:'C26_'}],
-      optionalServices: ['0000fff0-0000-1000-8000-00805f9b34fb']
-    });
-    bleDevice.removeEventListener('gattserverdisconnected', disconnect);
+    let device;
+    if(reuse){
+      device=lastBleDevice;
+      if(!device){
+        const id=savedBleId();
+        if(id&&typeof navigator.bluetooth?.getDevices==='function'){
+          device=(await navigator.bluetooth.getDevices()).find(item=>item.id===id);
+        }
+        if(!device)throw Error('Không còn quyền dùng thiết bị đã nhớ. Bấm Kết nối để chọn lại một lần.');
+      }
+      info('Đang kết nối lại với '+(device.name||'thiết bị gần nhất')+'…');
+    }else{
+      device=await navigator.bluetooth.requestDevice({
+        filters:[{namePrefix:'C26_'}],
+        optionalServices:['0000fff0-0000-1000-8000-00805f9b34fb']
+      });
+    }
+    bleDevice=device;
+    device.removeEventListener('gattserverdisconnected',disconnect);
     await connect();
-    bleDevice.addEventListener('gattserverdisconnected', disconnect);
-  } catch(e) { info("Lỗi Bluetooth: "+e.message); }
+    device.addEventListener('gattserverdisconnected',disconnect);
+    rememberBleDevice(device);
+  }catch(e){
+    info('Lỗi Bluetooth: '+(e?.message||e?.name||'Không thể kết nối.'));
+    throw e;
+  }finally{
+    bleLinkAction=false;
+    window.EpdLibrary?.schedule();
+  }
 }
 function etagFnEnable(flag){
  setEpdBusy(!flag);
@@ -833,6 +873,7 @@ async function connect(){
   epdService=await server.getPrimaryService('0000fff0-0000-1000-8000-00805f9b34fb');
   epochCharacter=await epdService.getCharacteristic('0000fff1-0000-1000-8000-00805f9b34fb');
   if(!await AHT48.attach(epdService,server))await Flash420.attach(epdService,server);
+  if(!server.connected)throw Error('Thiết bị đã ngắt kết nối trong lúc nhận diện.');
   updateDeviceSections();document.getElementById('btnConnect').textContent='Ngắt kết nối';
   info('Đã kết nối. Web không tự kết nối lại.');
  }catch(e){
@@ -843,7 +884,9 @@ async function connect(){
  }
 }
 function disconnect(event) {
-  if(event?.target&&event.target!==bleDevice)return;
+  // Ignore a disconnect event queued before the new connection succeeded.
+  if(event&&(!bleDevice||(event.target&&event.target!==bleDevice)||bleDevice.gatt?.connected))return;
+  bleDevice?.removeEventListener('gattserverdisconnected',disconnect);
   if(imageTransfer&&!imageTransfer.interrupted){
     imageTransfer.interrupted=true;
     paintImageTransfer('Mất kết nối. Ảnh chưa tải xong; hãy kết nối và bấm tải lại.',null,'error');
@@ -1424,7 +1467,8 @@ function convert_dithering() {
     
 <div class="container">
     <div class="btn-group">
-      <button id="btnConnect" onclick="doConnect()">Kết nối</button>
+      <button id="btnConnect" type="button">Kết nối</button>
+      <button id="btnReconnect" type="button" disabled>Kết nối lại</button>
     </div>
 
     <p id="deviceProfile" class="timezone-note" role="status">Chưa kết nối</p>
@@ -2221,7 +2265,7 @@ document.body.onload = () => {
     }
   });
   document.querySelectorAll('#goog-gt-tt, .skiptranslate').forEach(element => element.remove());
-  document.getElementById('log').innerHTML = `${formatVietnamTime()} : Web V56 — hỗ trợ font số FreeSans Bold của AHT30 V57R4; giữ các nhánh cũ. Không tự kết nối lại.<br>`;
+  document.getElementById('log').innerHTML = `${formatVietnamTime()} : Web V56R1 — có nút Kết nối lại thủ công; hỗ trợ AHT30 V57R4 và các nhánh cũ. Không tự kết nối lại.<br>`;
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
   ctx.fillStyle='white'; ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -2430,11 +2474,13 @@ function refresh(){if(!initialized)return;const s=snapshot(),key=s.kind+':'+s.ve
  $('library-device-name').textContent=s.name;
  $('library-connection').textContent=linking||connecting?'Đang xử lý kết nối…':s.connected?'Đã kết nối':'Chưa kết nối';
  $('library-connection').classList.toggle('connected',s.connected);
- $('library-device-type').textContent=s.kind==='sensor'?'Màn 4.2″ · Cảm biến nhiệt độ & độ ẩm':s.kind==='flash'?'Màn 4.2″ · Bộ mặt mở rộng':s.kind==='legacy'?'Giao thức cũ · bố cục theo thiết bị':'Bấm Kết nối để xem đúng các mặt được hỗ trợ.';
+ $('library-device-type').textContent=s.kind==='sensor'?'Màn 4.2″ · Cảm biến nhiệt độ & độ ẩm':s.kind==='flash'?'Màn 4.2″ · Bộ mặt mở rộng':s.kind==='legacy'?'Giao thức cũ · bố cục theo thiết bị':canReconnectBle()?'Bấm Kết nối lại để dùng thiết bị gần nhất, hoặc Kết nối để chọn thiết bị khác.':'Bấm Kết nối để xem đúng các mặt được hỗ trợ.';
  $('library-resource').textContent=!s.connected?'Chưa kiểm tra tài nguyên':s.kind==='legacy'?'Không yêu cầu bộ font mới':s.busy?'Thiết bị đang xử lý…':s.ready?'✓ Tài nguyên sẵn sàng':'Cần cài hoặc kiểm tra tài nguyên';
  $('library-resource').classList.toggle('ready',s.connected&&(s.ready||s.kind==='legacy'));
  $('library-sync').disabled=!s.connected||s.busy;
- $('btnConnect').disabled=!!linking||connecting||s.busy&&s.connected;
+ $('btnConnect').disabled=bleLinkAction||!!linking||connecting||s.busy&&s.connected;
+ $('btnReconnect').disabled=$('btnConnect').disabled||!canReconnectBle();
+ $('btnReconnect').title=canReconnectBle()?'Nối lại với '+(lastBleDevice?.name||'thiết bị đã chọn gần nhất'):'Hãy kết nối và chọn tên thiết bị một lần trong trang này';
  const needsContent=s.kind==='flash'&&s.version>=100||s.kind==='sensor'&&s.version>=51;
  $('library-tab-content').hidden=!needsContent;
  $('library-note').hidden=s.kind!=='sensor'||s.version<51;
@@ -2463,7 +2509,7 @@ function refresh(){if(!initialized)return;const s=snapshot(),key=s.kind+':'+s.ve
  $('library-selection-help').textContent=!s.connected?'Ảnh chỉ để xem trước. Kết nối thiết bị để sử dụng.':s.busy?'Đang chờ thiết bị xử lý. Không chuyển mặt hoặc tải ảnh lúc này.':!chosen?'Chạm vào ảnh để chọn, chưa gửi lệnh tới thiết bị.':!s.ready&&s.kind!=='legacy'?'Cài tài nguyên trong Thiết lập trước khi sử dụng.':'Bấm “Áp dụng” để gửi yêu cầu chuyển mặt.';
  $('library-apply').disabled=!s.connected||s.busy||!chosen||(s.kind!=='legacy'&&!s.ready)||!!source?.disabled;
  $('library-apply').textContent=faceSwitch?.blocks?'Đang chuyển…':'Áp dụng';
- $('library-technical').textContent='Web V56 · '+(s.connected?(s.kind==='sensor'?'AHT30 V'+s.version:s.kind==='flash'?'Flash 4.2 · giao thức '+s.version:'Giao thức tương thích cũ'):'Chưa nhận diện firmware')+' · Không tự kết nối lại';
+ $('library-technical').textContent='Web V56R1 · '+(s.connected?(s.kind==='sensor'?'AHT30 V'+s.version:s.kind==='flash'?'Flash 4.2 · giao thức '+s.version:'Giao thức tương thích cũ'):'Chưa nhận diện firmware')+' · Không tự kết nối lại';
 }
 function schedule(){if(scheduled)return;scheduled=true;queueMicrotask(()=>{scheduled=false;refresh();});}
 function paintFaceSwitch(state,message){
@@ -2523,7 +2569,9 @@ async function apply(){
 }
 function init(){if(initialized)return;const root=document.querySelector('.container'),backend=$('etagFn');if(!root||!backend)return;
  const head=node('header','library-head');head.innerHTML='<div class="brand"><span class="brand-mark" aria-hidden="true">◷</span><div><h1>Đồng hồ E-Ink</h1><p>Chọn mặt · thêm ảnh · viết lời nhắn</p></div></div>';
- const oldConnect=$('btnConnect').parentElement;head.append($('btnConnect'));oldConnect.remove();root.prepend(head);
+ const oldConnect=$('btnConnect').parentElement;
+ const connectionActions=node('div','library-connect-actions');connectionActions.append($('btnConnect'),$('btnReconnect'));
+ head.append(connectionActions);oldConnect.remove();root.prepend(head);
  const device=node('section','device-card');device.setAttribute('aria-label','Thiết bị đang kết nối');device.innerHTML='<div><span id="library-connection" class="connection-pill">Chưa kết nối</span><h2 id="library-device-name">Chưa chọn thiết bị</h2><p id="library-device-type">Bấm Kết nối để bắt đầu.</p></div><div class="device-tools"><button id="library-sync" type="button" disabled>Đồng bộ giờ</button><span class="resource-label" id="library-resource">Chưa kiểm tra tài nguyên</span></div>';
  head.after(device);
  const tabs=node('nav','library-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Chức năng đồng hồ');
@@ -2587,13 +2635,29 @@ function init(){if(initialized)return;const root=document.querySelector('.contai
  for(const title of [...root.children].filter(n=>n.classList.contains('section-title')))title.remove();
  const footer=node('footer','library-footer','Thiết bị cũ: giữ nguyên trang cũ · Trang này được phát hành riêng · Không tự kết nối lại');root.append(footer);
  $('library-sync').onclick=()=>window.doSetTime();$('library-apply').onclick=apply;
- $('btnConnect').onclick=async()=>{
-  if(connecting||linking)return;
-  if(!navigator.bluetooth){$('library-notice').textContent='Trình duyệt chưa hỗ trợ Bluetooth. Dùng Chrome/Edge trên máy tính hoặc Bluefy trên iPhone, mở trang bằng HTTPS.';showTab('faces');return;}
-  const wasConnected=!!gattServer?.connected;connecting=true;refresh();
-  try{await window.doConnect();}
-  finally{connecting=false;refresh();if(!wasConnected&&!gattServer?.connected){$('library-notice').textContent='Chưa kết nối được. Bạn có thể bấm Kết nối để thử lại; chi tiết ở Thiết lập → Nhật ký hoạt động.';showTab('faces');}}
- };
+ async function connectFromLibrary(reuse){
+  if(connecting||linking||bleLinkAction||snapshot().connected&&snapshot().busy)return;
+  const notice=$('library-notice');
+  if(!navigator.bluetooth){notice.textContent='Trình duyệt chưa hỗ trợ Bluetooth. Dùng Chrome/Edge trên máy tính hoặc Bluefy trên iPhone, mở trang bằng HTTPS.';showTab('faces');return;}
+  const wasConnected=!!gattServer?.connected;
+  delete notice.dataset.state;notice.textContent='';connecting=true;refresh();
+  try{
+   await window.doConnect(reuse);
+   if(reuse&&gattServer?.connected){
+    notice.dataset.state='sent';notice.textContent='Đã kết nối lại với '+(bleDevice?.name||'đồng hồ')+'.';
+   }
+  }catch(e){
+   if(e?.name==='NotFoundError'&&!reuse&&!wasConnected){
+    notice.textContent='Chưa chọn thiết bị. Bấm Kết nối khi bạn muốn chọn.';
+   }else{
+    notice.dataset.state='error';
+    notice.textContent=(reuse?'Chưa kết nối lại được. ':'Chưa kết nối được. ')+(e?.message||'Kiểm tra đồng hồ và thử lại.');
+   }
+   showTab('faces');
+  }finally{connecting=false;refresh();}
+ }
+ $('btnConnect').onclick=()=>connectFromLibrary(false);
+ $('btnReconnect').onclick=()=>connectFromLibrary(true);
  $('library-install').onclick=()=>{const s=snapshot();if(!s.connected||s.busy)return;showTab('settings');const button=$(s.kind==='sensor'?'aht48-install':'flash420-install');if(button&&!button.disabled)button.click();};
  // Remove misleading historical wording while preserving every original ID and handler.
  const names={'flash420-calendar':'Lịch tháng','flash420-artCalendar':'Giờ trái · lịch trang trí','flash420-art2':'Tranh phong cảnh','flash420-pictureTear':'Tranh · lịch xé','flash420-art1':'Lịch xé · sự kiện','flash420-v97Calendar':'Lịch tháng · ngày lớn','flash420-countdown':'Đếm ngược sự kiện','flash420-common':'Lịch · việc cần làm'};
